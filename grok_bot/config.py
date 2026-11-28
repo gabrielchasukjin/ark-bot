@@ -1,0 +1,91 @@
+"""
+Configuration loader for the Always-On Grok + E2B Bot.
+Reads .env without external dependencies (compatible with both stdlib and python-dotenv).
+"""
+
+import os
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+ENV_PATH = BASE_DIR / ".env"
+DATA_DIR = BASE_DIR / "data"
+
+
+def load_env_file(path: Path = ENV_PATH) -> None:
+    if not path.exists():
+        return
+    for raw_line in path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        key = k.strip()
+        val = v.strip().strip('"').strip("'")
+        if key and (key not in os.environ or not os.environ[key]):
+            os.environ[key] = val
+
+
+SECRET_PATTERNS = [
+    re.compile(r"e2b_[a-zA-Z0-9]{20,}"),
+    re.compile(r"xai-[a-zA-Z0-9_\-]{20,}"),
+    re.compile(r"sk-[a-zA-Z0-9_\-]{20,}"),
+]
+
+
+def scrub_secrets(text: str) -> str:
+    """Scrubs API keys from logs and memory before persisting."""
+    if not text:
+        return text
+    cleaned = text
+    for pat in SECRET_PATTERNS:
+        cleaned = pat.sub("[REDACTED_SECRET]", cleaned)
+    return cleaned
+
+
+@dataclass
+class BotConfig:
+    e2b_api_key: str
+    xai_api_key: str
+    xai_base_url: str
+    xai_model: str
+    xai_reasoning_effort: str
+    e2b_sandbox_timeout_sec: int
+    e2b_heartbeat_interval_sec: int
+    host: str
+    port: int
+    db_path: Path
+    state_path: Path
+
+    @classmethod
+    def from_env(cls) -> "BotConfig":
+        load_env_file()
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        return cls(
+            e2b_api_key=os.environ.get("E2B_API_KEY", "").strip(),
+            xai_api_key=os.environ.get("XAI_API_KEY", "").strip(),
+            xai_base_url=os.environ.get("XAI_BASE_URL", "https://api.x.ai/v1").strip(),
+            xai_model=os.environ.get("XAI_MODEL", "grok-4.7").strip(),
+            xai_reasoning_effort=os.environ.get("XAI_REASONING_EFFORT", "medium").strip(),
+            e2b_sandbox_timeout_sec=int(os.environ.get("E2B_SANDBOX_TIMEOUT_SEC", "3600")),
+            e2b_heartbeat_interval_sec=int(os.environ.get("E2B_HEARTBEAT_INTERVAL_SEC", "120")),
+            host=os.environ.get("BOT_HOST", "127.0.0.1").strip(),
+            port=int(os.environ.get("BOT_PORT", "8080")),
+            db_path=DATA_DIR / "grok_bot_memory.db",
+            state_path=DATA_DIR / "sandbox_state.json",
+        )
+
+    def masked_e2b_key(self) -> str:
+        if not self.e2b_api_key:
+            return "(not set)"
+        if len(self.e2b_api_key) <= 10:
+            return "***"
+        return f"{self.e2b_api_key[:8]}...{self.e2b_api_key[-4:]}"
+
+    def masked_xai_key(self) -> str:
+        if not self.xai_api_key:
+            return "(not set - set XAI_API_KEY in .env)"
+        if len(self.xai_api_key) <= 10:
+            return "***"
+        return f"{self.xai_api_key[:7]}...{self.xai_api_key[-4:]}"

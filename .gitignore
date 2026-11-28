@@ -1,0 +1,22 @@
+# Secrets & Environment (NEVER commit .env)
+.env
+.env.*
+!.env.example
+
+# Runtime state & databases
+*.db
+*.sqlite
+*.sqlite3
+.sandbox_state.json
+data/
+logs/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+ENV/
+.pytest_cache/
+.DS_Store
