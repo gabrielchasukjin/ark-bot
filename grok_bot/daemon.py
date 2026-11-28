@@ -739,6 +739,7 @@ class AlwaysOnDaemon:
                                 "xai_key_masked": daemon_ref.config.masked_llm_key(),
                                 "agentmail_inbox": daemon_ref.config.agentmail_inbox_id,
                                 "agentmail_key_masked": daemon_ref.config.masked_agentmail_key(),
+                                "memory_backend": daemon_ref.memory.backend,
                             },
                             "e2b": {
                                 "sandbox_id": daemon_ref.e2b.sandbox_id,

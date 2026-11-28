@@ -159,6 +159,44 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "storage_save_file",
+            "description": "Save a file from the E2B sandbox to permanent Supabase Storage so it survives after the sandbox is killed. Use for any deliverable (CSV, chart PNG, report) the user may want later.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "sandbox_path": {"type": "string", "description": "Path of the file in the sandbox, e.g. /home/user/report.csv."},
+                    "name": {"type": "string", "description": "Optional name to store it under (defaults to the file name)."},
+                },
+                "required": ["sandbox_path"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "storage_list_files",
+            "description": "List files previously saved to permanent Supabase Storage.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "storage_load_file",
+            "description": "Copy a file from permanent Supabase Storage back into the E2B sandbox.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "name": {"type": "string", "description": "Stored file name (from storage_list_files)."},
+                    "sandbox_path": {"type": "string", "description": "Destination path in the sandbox (default /home/user/<name>)."},
+                },
+                "required": ["name"],
+            },
+        },
+    },
 ]
 
 ANTHROPIC_TOOLS_SCHEMA: List[Dict[str, Any]] = [
@@ -198,7 +236,9 @@ class GrokAgent:
             "and send or reply to emails using `email_send` and `email_reply`.\n"
             "3. The E2B sandbox is stateful across turns—variables and files persist inside `/home/user`.\n"
             "4. Never expose raw API keys or credentials in code outputs or memory.\n"
-            "5. Save durable user preferences and project facts via `memory_save_fact`.\n\n"
+            "5. Save durable user preferences and project facts via `memory_save_fact`.\n"
+            "6. Sandbox files are temporary. When you produce a deliverable the user may want later, "
+            "save it with `storage_save_file`; use `storage_list_files` / `storage_load_file` to retrieve saved files.\n\n"
             f"Active E2B Sandbox ID: {self.e2b.sandbox_id or '(initializing on next tool call)'}\n"
             f"Dedicated AgentMail Inbox: {self.email.inbox_id}\n"
             f"Long-Term Memory Context:\n{memories}"
@@ -225,7 +265,36 @@ class GrokAgent:
             return self.memory.save_fact(args.get("topic", "general"), args.get("fact", ""))
         if name == "memory_search":
             return {"results": self.memory.list_facts(query=args.get("query", ""))}
+        if name.startswith("storage_"):
+            return self._storage_tool(name, args)
         return {"ok": False, "error": f"Unknown tool: {name}"}
+
+    def _storage_tool(self, name: str, args: Dict[str, Any]) -> Dict[str, Any]:
+        sb = getattr(self.memory, "sb", None)
+        if sb is None:
+            return {"ok": False, "error": "Supabase Storage is not configured (set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY)."}
+        try:
+            if name == "storage_save_file":
+                src = args.get("sandbox_path", "")
+                stored = (args.get("name") or src.rstrip("/").split("/")[-1]).strip("/")
+                res = self.e2b.read_bytes(src)
+                if not res.get("ok"):
+                    return res
+                sb.upload(f"files/{stored}", res["data"])
+                return {"ok": True, "stored_as": stored, "bytes": len(res["data"]), "bucket": sb.bucket}
+            if name == "storage_list_files":
+                items = sb.list("files/")
+                return {"ok": True, "files": [
+                    {"name": i.get("name"), "bytes": (i.get("metadata") or {}).get("size"),
+                     "updated_at": i.get("updated_at")} for i in items if i.get("name")]}
+            if name == "storage_load_file":
+                stored = args.get("name", "").strip("/")
+                dest = args.get("sandbox_path") or f"/home/user/{stored.split('/')[-1]}"
+                data = sb.download(f"files/{stored}")
+                return self.e2b.write_bytes(dest, data)
+        except Exception as e:
+            return {"ok": False, "error": scrub_secrets(str(e))}
+        return {"ok": False, "error": f"Unknown storage tool: {name}"}
 
     def _chat_anthropic(
         self, session_id: str, max_tool_rounds: int = 5

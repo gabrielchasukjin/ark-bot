@@ -33,6 +33,8 @@ SECRET_PATTERNS = [
     re.compile(r"xai-[a-zA-Z0-9_\-]{20,}"),
     re.compile(r"sk-ant-[a-zA-Z0-9_\-]{20,}"),
     re.compile(r"sk-[a-zA-Z0-9_\-]{20,}"),
+    re.compile(r"sb_secret_[a-zA-Z0-9_\-]{20,}"),
+    re.compile(r"eyJ[a-zA-Z0-9_\-]{10,}\.[a-zA-Z0-9_\-]{10,}\.[a-zA-Z0-9_\-]{10,}"),
 ]
 
 
@@ -63,6 +65,9 @@ class BotConfig:
     port: int
     db_path: Path
     state_path: Path
+    supabase_url: str = ""
+    supabase_key: str = ""
+    supabase_bucket: str = "ark-bot"
 
     @classmethod
     def from_env(cls) -> "BotConfig":
@@ -91,6 +96,10 @@ class BotConfig:
             port=int(os.environ.get("BOT_PORT", "8080")),
             db_path=DATA_DIR / "grok_bot_memory.db",
             state_path=DATA_DIR / "sandbox_state.json",
+            supabase_url=os.environ.get("SUPABASE_URL", "").strip(),
+            supabase_key=(os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")
+                          or os.environ.get("SUPABASE_SECRET_KEY", "")).strip(),
+            supabase_bucket=os.environ.get("SUPABASE_BUCKET", "ark-bot").strip() or "ark-bot",
         )
 
     def active_provider(self) -> str:

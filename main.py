@@ -74,8 +74,8 @@ def main() -> int:
     if args.verify_e2b:
         print("=== Always-On Grok + E2B Diagnostic Check ===")
         print(f"E2B API Key : {cfg.masked_e2b_key()}")
-        print(f"xAI API Key : {cfg.masked_xai_key()}")
-        print(f"Grok Model  : {cfg.xai_model} (reasoning={cfg.xai_reasoning_effort})")
+        print(f"LLM API Key : {cfg.masked_llm_key()}")
+        print(f"LLM Model   : {cfg.active_model_label()}")
         sb_info = e2b.ensure_sandbox()
         print("\n[1] E2B Sandbox Connection Status:")
         print(json.dumps(sb_info, indent=2))
