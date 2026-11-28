@@ -135,7 +135,7 @@ class GrokAgent:
     def system_prompt(self) -> str:
         memories = self.memory.build_memory_context_block(limit=12)
         return (
-            "You are Always-On Autonomous Bot, a persistent AI agent paired with a live, stateful "
+            "You are Ark Bot, a persistent autonomous AI agent paired with a live, stateful "
             "E2B Cloud Firecracker Linux microVM sandbox.\n\n"
             "Core Operating Rules:\n"
             "1. Whenever a task involves calculation, data analysis, plotting, file creation, "
