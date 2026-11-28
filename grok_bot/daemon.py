@@ -258,10 +258,10 @@ class AlwaysOnDaemon:
                             "status": "running",
                             "timestamp": datetime.now(timezone.utc).isoformat(),
                             "config": {
-                                "xai_model": daemon_ref.config.xai_model,
-                                "xai_reasoning_effort": daemon_ref.config.xai_reasoning_effort,
+                                "xai_model": daemon_ref.config.active_model_label(),
+                                "xai_reasoning_effort": daemon_ref.config.active_provider(),
                                 "e2b_key_masked": daemon_ref.config.masked_e2b_key(),
-                                "xai_key_masked": daemon_ref.config.masked_xai_key(),
+                                "xai_key_masked": daemon_ref.config.masked_llm_key(),
                             },
                             "e2b": {
                                 "sandbox_id": daemon_ref.e2b.sandbox_id,

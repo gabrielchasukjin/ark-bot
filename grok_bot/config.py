@@ -1,6 +1,6 @@
 """
-Configuration loader for the Always-On Grok + E2B Bot.
-Reads .env without external dependencies (compatible with both stdlib and python-dotenv).
+Configuration loader for the Always-On Grok / Claude + E2B Bot.
+Reads .env without external dependencies and auto-detects xAI (`xai-...`) vs Anthropic (`sk-ant-...`) keys.
 """
 
 import os
@@ -23,13 +23,14 @@ def load_env_file(path: Path = ENV_PATH) -> None:
         k, v = line.split("=", 1)
         key = k.strip()
         val = v.strip().strip('"').strip("'")
-        if key and (key not in os.environ or not os.environ[key]):
+        if key:
             os.environ[key] = val
 
 
 SECRET_PATTERNS = [
     re.compile(r"e2b_[a-zA-Z0-9]{20,}"),
     re.compile(r"xai-[a-zA-Z0-9_\-]{20,}"),
+    re.compile(r"sk-ant-[a-zA-Z0-9_\-]{20,}"),
     re.compile(r"sk-[a-zA-Z0-9_\-]{20,}"),
 ]
 
@@ -47,6 +48,8 @@ def scrub_secrets(text: str) -> str:
 @dataclass
 class BotConfig:
     e2b_api_key: str
+    anthropic_api_key: str
+    anthropic_model: str
     xai_api_key: str
     xai_base_url: str
     xai_model: str
@@ -62,9 +65,17 @@ class BotConfig:
     def from_env(cls) -> "BotConfig":
         load_env_file()
         DATA_DIR.mkdir(parents=True, exist_ok=True)
+        ant_key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+        xai_key = os.environ.get("XAI_API_KEY", "").strip()
+        # If an sk-ant- key was placed in XAI_API_KEY, route it to anthropic_api_key automatically
+        if xai_key.startswith("sk-ant-") and not ant_key:
+            ant_key = xai_key
+            xai_key = ""
         return cls(
             e2b_api_key=os.environ.get("E2B_API_KEY", "").strip(),
-            xai_api_key=os.environ.get("XAI_API_KEY", "").strip(),
+            anthropic_api_key=ant_key,
+            anthropic_model=os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-4-5").strip(),
+            xai_api_key=xai_key,
             xai_base_url=os.environ.get("XAI_BASE_URL", "https://api.x.ai/v1").strip(),
             xai_model=os.environ.get("XAI_MODEL", "grok-4.7").strip(),
             xai_reasoning_effort=os.environ.get("XAI_REASONING_EFFORT", "medium").strip(),
@@ -76,6 +87,20 @@ class BotConfig:
             state_path=DATA_DIR / "sandbox_state.json",
         )
 
+    def active_provider(self) -> str:
+        if self.xai_api_key:
+            return "xai"
+        if self.anthropic_api_key:
+            return "anthropic"
+        return "e2b_direct"
+
+    def active_model_label(self) -> str:
+        if self.xai_api_key:
+            return f"xAI {self.xai_model}"
+        if self.anthropic_api_key:
+            return f"Anthropic {self.anthropic_model}"
+        return "E2B Direct Mode (No LLM key set)"
+
     def masked_e2b_key(self) -> str:
         if not self.e2b_api_key:
             return "(not set)"
@@ -83,9 +108,13 @@ class BotConfig:
             return "***"
         return f"{self.e2b_api_key[:8]}...{self.e2b_api_key[-4:]}"
 
-    def masked_xai_key(self) -> str:
-        if not self.xai_api_key:
-            return "(not set - set XAI_API_KEY in .env)"
-        if len(self.xai_api_key) <= 10:
+    def masked_llm_key(self) -> str:
+        key = self.xai_api_key or self.anthropic_api_key
+        if not key:
+            return "(not set)"
+        if len(key) <= 12:
             return "***"
-        return f"{self.xai_api_key[:7]}...{self.xai_api_key[-4:]}"
+        return f"{key[:10]}...{key[-4:]}"
+
+    def masked_xai_key(self) -> str:
+        return self.masked_llm_key()
