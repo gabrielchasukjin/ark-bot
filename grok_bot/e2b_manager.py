@@ -135,6 +135,16 @@ class E2BSandboxManager:
             }
 
         # 2) Direct E2B REST API fallback (works with Python stdlib before pip install)
+        if self.sandbox_id and self.driver == "e2b_rest_api":
+            self.last_heartbeat = now_iso
+            self._save_state()
+            return {
+                "ok": True,
+                "driver": self.driver,
+                "sandbox_id": self.sandbox_id,
+                "status": "reused_active_rest_sandbox",
+            }
+
         try:
             # Check running sandboxes via E2B REST API
             req = urllib.request.Request(
