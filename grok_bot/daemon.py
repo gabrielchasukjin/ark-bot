@@ -507,9 +507,9 @@ DASHBOARD_HTML = """<!DOCTYPE html>
           <div class="telemetry-sub" id="tHeartbeat">TTL refreshed every 120s</div>
         </div>
         <div class="telemetry-cell">
-          <div class="telemetry-label">Credential Guardrails</div>
-          <div class="telemetry-value">Zero Leaked Keys</div>
-          <div class="telemetry-sub">.env git-ignored + regex log scrubber</div>
+          <div class="telemetry-label">Dedicated AgentMail Inbox</div>
+          <div class="telemetry-value" id="tInbox" style="font-size:1.15rem;">gabriel-ark-bot@agentmail.to</div>
+          <div class="telemetry-sub" id="tEmailStatus">Live @agentmail.to address · Zero leaked keys</div>
         </div>
       </div>
     </section>
@@ -520,22 +520,25 @@ DASHBOARD_HTML = """<!DOCTYPE html>
         <div class="figure-header">
           <div>
             <div class="figure-tag">Figure 01 · Interactive Cloud Execution Workspace</div>
-            <div class="figure-title">Ark Bot Live Console &amp; Remote E2B Linux Sandbox Terminal</div>
+            <div class="figure-title">Ark Bot Live Console, Remote E2B Linux Terminal &amp; AgentMail Inbox</div>
           </div>
         </div>
 
         <div class="action-bar" role="group" aria-label="One-click E2B cloud sandbox probes">
+          <button type="button" class="action-pill" onclick="runQuick('/email')">
+            01. Check Live Inbox (gabriel-ark-bot@agentmail.to)
+          </button>
           <button type="button" class="action-pill" onclick="runQuick('/py import platform, sys, os; print(&quot;Kernel:&quot;, platform.platform()); print(&quot;Python:&quot;, sys.version.split()[0]); print(&quot;CWD:&quot;, os.getcwd())')">
-            01. Probe Remote Linux Kernel
+            02. Probe Remote Linux Kernel
           </button>
           <button type="button" class="action-pill" onclick="runQuick('/sh uname -a && df -h /home/user && free -m')">
-            02. Inspect MicroVM Disk &amp; RAM
+            03. Inspect MicroVM Disk &amp; RAM
           </button>
           <button type="button" class="action-pill" onclick="runQuick('/py import statistics; yields=[20.6, 19.4, 18.0, 17.3, 16.8]; print(&quot;Top 5 CA Park Gross Yield Mean:&quot;, round(statistics.mean(yields), 2), &quot;%&quot;)')">
-            03. Run Yield Math in E2B
+            04. Run Yield Math in E2B
           </button>
           <button type="button" class="action-pill" onclick="runQuick('/remember stack_policy: Execute all untrusted Python and shell commands inside the E2B Linux microVM.')">
-            04. Log Fact to Memory Ledger
+            05. Log Fact to Memory Ledger
           </button>
         </div>
 
@@ -734,6 +737,8 @@ class AlwaysOnDaemon:
                                 "xai_reasoning_effort": daemon_ref.config.active_provider(),
                                 "e2b_key_masked": daemon_ref.config.masked_e2b_key(),
                                 "xai_key_masked": daemon_ref.config.masked_llm_key(),
+                                "agentmail_inbox": daemon_ref.config.agentmail_inbox_id,
+                                "agentmail_key_masked": daemon_ref.config.masked_agentmail_key(),
                             },
                             "e2b": {
                                 "sandbox_id": daemon_ref.e2b.sandbox_id,

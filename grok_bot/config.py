@@ -1,6 +1,6 @@
 """
-Configuration loader for the Always-On Grok / Claude + E2B Bot.
-Reads .env without external dependencies and auto-detects xAI (`xai-...`) vs Anthropic (`sk-ant-...`) keys.
+Configuration loader for Ark Bot (Claude / Grok + E2B + AgentMail).
+Reads .env without external dependencies and scrubs all API keys from logs/memory.
 """
 
 import os
@@ -29,6 +29,7 @@ def load_env_file(path: Path = ENV_PATH) -> None:
 
 SECRET_PATTERNS = [
     re.compile(r"e2b_[a-zA-Z0-9]{20,}"),
+    re.compile(r"am_[a-zA-Z0-9_\-]{20,}"),
     re.compile(r"xai-[a-zA-Z0-9_\-]{20,}"),
     re.compile(r"sk-ant-[a-zA-Z0-9_\-]{20,}"),
     re.compile(r"sk-[a-zA-Z0-9_\-]{20,}"),
@@ -48,6 +49,8 @@ def scrub_secrets(text: str) -> str:
 @dataclass
 class BotConfig:
     e2b_api_key: str
+    agentmail_api_key: str
+    agentmail_inbox_id: str
     anthropic_api_key: str
     anthropic_model: str
     xai_api_key: str
@@ -67,12 +70,15 @@ class BotConfig:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         ant_key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
         xai_key = os.environ.get("XAI_API_KEY", "").strip()
-        # If an sk-ant- key was placed in XAI_API_KEY, route it to anthropic_api_key automatically
         if xai_key.startswith("sk-ant-") and not ant_key:
             ant_key = xai_key
             xai_key = ""
         return cls(
             e2b_api_key=os.environ.get("E2B_API_KEY", "").strip(),
+            agentmail_api_key=os.environ.get("AGENTMAIL_API_KEY", "").strip(),
+            agentmail_inbox_id=os.environ.get(
+                "AGENTMAIL_INBOX_ID", "gabriel-ark-bot@agentmail.to"
+            ).strip(),
             anthropic_api_key=ant_key,
             anthropic_model=os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-4-5").strip(),
             xai_api_key=xai_key,
@@ -107,6 +113,13 @@ class BotConfig:
         if len(self.e2b_api_key) <= 10:
             return "***"
         return f"{self.e2b_api_key[:8]}...{self.e2b_api_key[-4:]}"
+
+    def masked_agentmail_key(self) -> str:
+        if not self.agentmail_api_key:
+            return "(not set)"
+        if len(self.agentmail_api_key) <= 10:
+            return "***"
+        return f"{self.agentmail_api_key[:8]}...{self.agentmail_api_key[-4:]}"
 
     def masked_llm_key(self) -> str:
         key = self.xai_api_key or self.anthropic_api_key

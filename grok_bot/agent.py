@@ -1,11 +1,11 @@
 """
-Always-On Multi-Provider (xAI Grok + Anthropic Claude) & E2B Agent Orchestrator.
+Always-On Ark Bot Multi-Provider (Claude + Grok) & E2B + AgentMail Orchestrator.
 Supports:
-1. Anthropic Messages API (`https://api.anthropic.com/v1/messages`) when `sk-ant-...` key is provided,
-   with multi-turn `tool_use` / `tool_result` loops wired directly to the live E2B Cloud Linux microVM.
-2. xAI Responses API (`/v1/responses` with `web_search` and `x_search`) & Chat Completions API
-   (`https://api.x.ai/v1/chat/completions`) when `xai-...` key is provided.
-3. Direct E2B Cloud Sandbox execution via `/py <code>`, `/sh <cmd>`, and `/remember <topic>: <fact>`.
+1. Anthropic Messages API (`https://api.anthropic.com/v1/messages`) when `sk-ant-...` key is provided.
+2. xAI Chat Completions & Responses API (`https://api.x.ai/v1`) when `xai-...` key is provided.
+3. E2B Cloud Linux MicroVM tools (`e2b_run_python`, `e2b_run_bash`, `e2b_write_file`, `e2b_read_file`).
+4. AgentMail Dedicated Email Inbox tools (`email_check_inbox`, `email_send`, `email_reply`) for `gabriel-ark-bot@agentmail.to`.
+5. Direct slash commands (`/py`, `/sh`, `/remember`, `/email`, `/email-attach <email>`, `/email-verify <otp>`).
 """
 
 import json
@@ -15,6 +15,7 @@ from typing import Any, Dict, List, Optional
 
 from .config import BotConfig, scrub_secrets
 from .e2b_manager import E2BSandboxManager
+from .email_manager import AgentMailManager
 from .memory import MemoryDaemon
 
 
@@ -85,6 +86,53 @@ TOOLS_SCHEMA: List[Dict[str, Any]] = [
     {
         "type": "function",
         "function": {
+            "name": "email_check_inbox",
+            "description": "Check Ark Bot's dedicated AgentMail inbox (gabriel-ark-bot@agentmail.to) for recent incoming emails.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "limit": {
+                        "type": "integer",
+                        "description": "Maximum number of recent emails to list (default 10).",
+                    }
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "email_send",
+            "description": "Send an email from Ark Bot's dedicated AgentMail address (gabriel-ark-bot@agentmail.to).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "to": {"type": "string", "description": "Recipient email address."},
+                    "subject": {"type": "string", "description": "Email subject line."},
+                    "text": {"type": "string", "description": "Plain-text email body."},
+                },
+                "required": ["to", "subject", "text"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "email_reply",
+            "description": "Reply to an existing email message in Ark Bot's AgentMail inbox while preserving thread context.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "message_id": {"type": "string", "description": "ID of the message to reply to."},
+                    "text": {"type": "string", "description": "Reply body text."},
+                },
+                "required": ["message_id", "text"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "memory_save_fact",
             "description": "Save an important long-term fact, user preference, or project decision to persistent memory.",
             "parameters": {
@@ -125,25 +173,34 @@ ANTHROPIC_TOOLS_SCHEMA: List[Dict[str, Any]] = [
 
 class GrokAgent:
     def __init__(
-        self, config: BotConfig, e2b: E2BSandboxManager, memory: MemoryDaemon
+        self,
+        config: BotConfig,
+        e2b: E2BSandboxManager,
+        memory: MemoryDaemon,
+        email_mgr: Optional[AgentMailManager] = None,
     ) -> None:
         self.config = config
         self.e2b = e2b
         self.memory = memory
+        self.email = email_mgr or AgentMailManager(config)
         self.last_response_id: Optional[str] = None
 
     def system_prompt(self) -> str:
         memories = self.memory.build_memory_context_block(limit=12)
         return (
             "You are Ark Bot, a persistent autonomous AI agent paired with a live, stateful "
-            "E2B Cloud Firecracker Linux microVM sandbox.\n\n"
+            "E2B Cloud Firecracker Linux microVM sandbox and your own dedicated AgentMail email inbox "
+            f"(`{self.email.inbox_id}`).\n\n"
             "Core Operating Rules:\n"
             "1. Whenever a task involves calculation, data analysis, plotting, file creation, "
             "or system inspection, execute it in your E2B sandbox using `e2b_run_python` or `e2b_run_bash`.\n"
-            "2. The E2B sandbox is stateful across turns—variables and files persist inside `/home/user`.\n"
-            "3. Never expose raw API keys or credentials in code outputs or memory.\n"
-            "4. Save durable user preferences and project facts via `memory_save_fact`.\n\n"
+            "2. You can check your own email inbox (`gabriel-ark-bot@agentmail.to`) using `email_check_inbox`, "
+            "and send or reply to emails using `email_send` and `email_reply`.\n"
+            "3. The E2B sandbox is stateful across turns—variables and files persist inside `/home/user`.\n"
+            "4. Never expose raw API keys or credentials in code outputs or memory.\n"
+            "5. Save durable user preferences and project facts via `memory_save_fact`.\n\n"
             f"Active E2B Sandbox ID: {self.e2b.sandbox_id or '(initializing on next tool call)'}\n"
+            f"Dedicated AgentMail Inbox: {self.email.inbox_id}\n"
             f"Long-Term Memory Context:\n{memories}"
         )
 
@@ -156,6 +213,14 @@ class GrokAgent:
             return self.e2b.write_file(args.get("path", ""), args.get("content", ""))
         if name == "e2b_read_file":
             return self.e2b.read_file(args.get("path", ""))
+        if name == "email_check_inbox":
+            return self.email.list_messages(limit=int(args.get("limit", 10)))
+        if name == "email_send":
+            return self.email.send_email(
+                args.get("to", ""), args.get("subject", ""), args.get("text", "")
+            )
+        if name == "email_reply":
+            return self.email.reply_email(args.get("message_id", ""), args.get("text", ""))
         if name == "memory_save_fact":
             return self.memory.save_fact(args.get("topic", "general"), args.get("fact", ""))
         if name == "memory_search":
@@ -188,7 +253,7 @@ class GrokAgent:
                     "x-api-key": self.config.anthropic_api_key,
                     "anthropic-version": "2023-06-01",
                     "Content-Type": "application/json",
-                    "User-Agent": "AlwaysOnGrokBot/1.0",
+                    "User-Agent": "ArkBot/1.0",
                 },
             )
             try:
@@ -238,7 +303,45 @@ class GrokAgent:
         self.memory.log_message(session_id, "user", user_message)
         stripped = user_message.strip()
 
-        # Built-in direct E2B & Memory slash commands
+        # Built-in direct E2B, AgentMail & Memory slash commands
+        if stripped == "/email" or stripped.startswith("/email-inbox"):
+            res = self.email.list_messages(limit=10)
+            if not res.get("ok"):
+                reply = f"AgentMail Inbox Check Error: {res.get('error')}"
+            else:
+                msgs = res.get("messages", [])
+                if not msgs:
+                    reply = (
+                        f"📬 **Ark Bot Inbox (`{self.email.inbox_id}`) is Live & Ready!**\n"
+                        "0 messages received yet. Send a test email from your phone or laptop to:\n"
+                        f"👉 **`{self.email.inbox_id}`**\n"
+                        "and then click **Check Live Inbox** (or run `/email`) to see it arrive here!"
+                    )
+                else:
+                    lines = [f"📬 **Ark Bot Inbox (`{self.email.inbox_id}`) — {len(msgs)} Message(s):**"]
+                    for m in msgs:
+                        lines.append(
+                            f"- **From:** `{m['from']}` | **Subject:** {m['subject']} (`{m['timestamp']}`)\n"
+                            f"  > {m['preview']}"
+                        )
+                    reply = "\n".join(lines)
+            self.memory.log_message(session_id, "assistant", reply)
+            return {"ok": True, "reply": reply, "tool_calls": [{"tool": "email_check_inbox", "result": res}]}
+
+        if stripped.startswith("/email-attach "):
+            human_email = stripped[len("/email-attach "):].strip()
+            res = self.email.attach_human(human_email)
+            reply = json.dumps(res, indent=2)
+            self.memory.log_message(session_id, "assistant", reply)
+            return {"ok": res.get("ok", False), "reply": reply, "tool_calls": [{"tool": "email_attach", "result": res}]}
+
+        if stripped.startswith("/email-verify "):
+            otp = stripped[len("/email-verify "):].strip()
+            res = self.email.verify_otp(otp)
+            reply = json.dumps(res, indent=2)
+            self.memory.log_message(session_id, "assistant", reply)
+            return {"ok": res.get("ok", False), "reply": reply, "tool_calls": [{"tool": "email_verify", "result": res}]}
+
         if stripped.startswith("/py "):
             code = stripped[4:].strip()
             exec_res = self.e2b.run_python(code)
@@ -280,15 +383,15 @@ class GrokAgent:
                 "print(f'Working dir: {os.getcwd()}')"
             )
             reply = (
-                "### E2B Cloud Sandbox is Live & Connected!\n"
+                "### E2B Cloud Sandbox & AgentMail Inbox Live!\n"
                 f"- **Sandbox ID:** `{probe.get('sandbox_id')}` (`{probe.get('driver')}`)\n"
-                f"- **Live Sandbox Output:** `{probe.get('stdout', '').strip()}`\n\n"
-                "> You can execute code right now in your live E2B cloud sandbox using `/py <python_code>`, `/sh <shell_cmd>`, or `/remember <topic>: <fact>`!"
+                f"- **Dedicated Email:** `{self.email.inbox_id}`\n"
+                f"- **Live Sandbox Output:** `{probe.get('stdout', '').strip()}`"
             )
             self.memory.log_message(session_id, "assistant", reply)
             return {"ok": True, "reply": reply, "tool_calls": [{"tool": "e2b_probe", "result": probe}]}
 
-        # Full xAI Grok multi-turn tool-calling loop
+        # Full xAI multi-turn tool-calling loop
         history = self.memory.get_recent_messages(session_id=session_id, limit=14)
         messages: List[Dict[str, Any]] = [{"role": "system", "content": self.system_prompt()}]
         for m in history:
@@ -310,7 +413,7 @@ class GrokAgent:
                 headers={
                     "Authorization": f"Bearer {self.config.xai_api_key}",
                     "Content-Type": "application/json",
-                    "User-Agent": "AlwaysOnGrokBot/1.0",
+                    "User-Agent": "ArkBot/1.0",
                 },
             )
             try:
